@@ -1,0 +1,136 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: #F3F0E8;
+    color: #242424;
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  }
+}
+
+/* Warm textured archival paper surface */
+.paper-texture {
+  background-color: #F3F0E8;
+  background-image:
+    radial-gradient(rgba(24, 37, 74, 0.035) 1px, transparent 0),
+    radial-gradient(rgba(160, 130, 90, 0.045) 1px, transparent 0),
+    linear-gradient(125deg, rgba(255, 253, 245, 0.6) 0%, rgba(235, 228, 212, 0.4) 50%, rgba(255, 253, 245, 0.5) 100%);
+  background-size: 24px 24px, 37px 37px, 100% 100%;
+  background-position: 0 0, 11px 14px, 0 0;
+}
+
+/* Subtle desk cutting mat / investigation board grid */
+.cutting-mat-surface {
+  background-color: #274839;
+  background-image:
+    linear-gradient(to right, rgba(255, 253, 245, 0.09) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 253, 245, 0.09) 1px, transparent 1px),
+    linear-gradient(to right, rgba(255, 253, 245, 0.16) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 253, 245, 0.16) 1px, transparent 1px);
+  background-size: 24px 24px, 24px 24px, 120px 120px, 120px 120px;
+}
+
+/* Notebook grid paper (like Reference 1 MSR ARCHIV center) */
+.notebook-grid {
+  background-color: #FFFDF5;
+  background-image:
+    linear-gradient(to right, rgba(36, 63, 136, 0.11) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(36, 63, 136, 0.11) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+
+/* Torn bottom edge effect for archival paper */
+.torn-edge-bottom {
+  clip-path: polygon(
+    0% 0%, 100% 0%, 100% 96%,
+    95% 98%, 90% 95%, 85% 99%, 80% 96%, 75% 98%, 70% 95%,
+    65% 99%, 60% 96%, 55% 98%, 50% 95%, 45% 99%, 40% 96%,
+    35% 98%, 30% 95%, 25% 99%, 20% 96%, 15% 98%, 10% 95%,
+    5% 99%, 0% 96%
+  );
+}
+
+/* Masking tape strip */
+.masking-tape {
+  background: linear-gradient(135deg, rgba(232, 221, 190, 0.92), rgba(219, 204, 168, 0.88));
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+  border-left: 1px dashed rgba(120, 105, 75, 0.25);
+  border-right: 1px dashed rgba(120, 105, 75, 0.25);
+}
+
+/* Classic Windows 95/98 UI bevel primitives */
+.win95-panel {
+  background-color: #C6C6C2;
+  border-top: 2px solid #FFFFFF;
+  border-left: 2px solid #FFFFFF;
+  border-right: 2px solid #555551;
+  border-bottom: 2px solid #555551;
+  box-shadow: inset -1px -1px 0 #868682, inset 1px 1px 0 #E5E5E1;
+}
+
+.win95-inset {
+  background-color: #FFFDF5;
+  border-top: 2px solid #555551;
+  border-left: 2px solid #555551;
+  border-right: 2px solid #FFFFFF;
+  border-bottom: 2px solid #FFFFFF;
+  box-shadow: inset 1px 1px 0 #868682, inset -1px -1px 0 #E5E5E1;
+}
+
+.win95-btn {
+  background-color: #C6C6C2;
+  border-top: 2px solid #FFFFFF;
+  border-left: 2px solid #FFFFFF;
+  border-right: 2px solid #40403C;
+  border-bottom: 2px solid #40403C;
+  box-shadow: inset -1px -1px 0 #868682, inset 1px 1px 0 #E5E5E1;
+  transition: transform 60ms ease;
+}
+
+.win95-btn:active {
+  border-top: 2px solid #40403C;
+  border-left: 2px solid #40403C;
+  border-right: 2px solid #FFFFFF;
+  border-bottom: 2px solid #FFFFFF;
+  box-shadow: inset 1px 1px 0 #868682;
+  transform: translate(1px, 1px);
+}
+
+/* Red string subtle pulse when active */
+@keyframes stringPulse {
+  0%, 100% {
+    stroke-opacity: 0.92;
+  }
+  50% {
+    stroke-opacity: 1;
+  }
+}
+
+.red-string-active {
+  animation: stringPulse 1.6s ease-in-out infinite;
+}
+
+/* Custom retro scrollbar for panels */
+.retro-scroll::-webkit-scrollbar {
+  width: 14px;
+  height: 14px;
+}
+
+.retro-scroll::-webkit-scrollbar-track {
+  background: #E2E2DE;
+  border-left: 1px solid #868682;
+}
+
+.retro-scroll::-webkit-scrollbar-thumb {
+  background: #C6C6C2;
+  border-top: 2px solid #FFFFFF;
+  border-left: 2px solid #FFFFFF;
+  border-right: 2px solid #555551;
+  border-bottom: 2px solid #555551;
+}
