@@ -1,0 +1,125 @@
+import { CorrelationItem, InsightItem } from '@/types/tracex';
+
+export const INITIAL_CORRELATIONS: CorrelationItem[] = [
+  {
+    id: 'COR-01',
+    caseId: 'case-001',
+    title: 'Shared Phone +1-555-0194 Across Audio, Call Logs & Chat',
+    category: 'Shared Phone Number',
+    entities: ['+1-555-0194', 'Victor Mercer'],
+    supportingEvidenceIds: ['EV-102', 'EV-104', 'EV-105'],
+    timestamps: ['2026-11-18 23:04', '2026-11-18 23:12', '2026-11-18 23:31'],
+    confidence: 96,
+    origin: 'Investigator Confirmed',
+    status: 'confirmed',
+    summary:
+      'Phone number +1-555-0194 appears in the intercepted voicemail box, carrier subpoena call log, and encrypted Signal thread.',
+    graphNodeIds: ['n-sus-1', 'n-phone-1', 'n-ev-102', 'n-ev-104', 'n-ev-105'],
+  },
+  {
+    id: 'COR-02',
+    caseId: 'case-001',
+    title: 'Badge #884-K Swipe Matches Chat Timestamp (23:29)',
+    category: 'Overlapping Timestamp',
+    entities: ['Keycard #884-K', 'Victor Mercer', 'Nadia Kestrel'],
+    supportingEvidenceIds: ['EV-105', 'EV-109'],
+    timestamps: ['2026-11-18 23:29:00', '2026-11-18 23:29:04'],
+    confidence: 93,
+    origin: 'AI Suggested',
+    status: 'unverified',
+    summary:
+      'Signal message at 23:29 stating "Keycard #884-K cleared gate" occurs within 4 seconds of the physical badge swipe in Port Security audit logs.',
+    graphNodeIds: ['n-event-1', 'n-doc-109', 'n-ev-105', 'n-sus-2'],
+  },
+  {
+    id: 'COR-03',
+    caseId: 'case-001',
+    title: 'Silver Sedan (7TR-492) Across Video, ALPR, Voicemail & Press',
+    category: 'Repeated Vehicle',
+    entities: ['Silver Sedan (7TR-492)', 'Pier 4 Warehouse'],
+    supportingEvidenceIds: ['EV-102', 'EV-103', 'EV-106', 'EV-108'],
+    timestamps: ['2026-11-18 23:28:41', '2026-11-18 23:54:12'],
+    confidence: 91,
+    origin: 'Investigator Confirmed',
+    status: 'confirmed',
+    summary:
+      'Voicemail instructions to "leave the silver sedan outside" align with Dock Gate 03 CCTV entry at 23:28 and Highway 99 ALPR exit at 23:54.',
+    graphNodeIds: ['n-veh-1', 'n-ev-103', 'n-loc-1'],
+  },
+  {
+    id: 'COR-04',
+    caseId: 'case-001',
+    title: 'Burner +1-555-0882 Linked to UNIDENTIFIED-04 Microcell Window',
+    category: 'Related Location',
+    entities: ['+1-555-0882', 'UNIDENTIFIED-04', 'Pier 4 Warehouse'],
+    supportingEvidenceIds: ['EV-101', 'EV-104', 'EV-105'],
+    timestamps: ['2026-11-18 23:14:09', '2026-11-18 23:31:45'],
+    confidence: 74,
+    origin: 'AI Suggested',
+    status: 'unverified',
+    summary:
+      'Unregistered number +1-555-0882 pinged Pier4-Microcell 17 minutes after UNIDENTIFIED-04 was photographed on CCTV-07. Requires investigator review.',
+    graphNodeIds: ['n-phone-2', 'n-sus-4', 'n-ev-101'],
+  },
+  {
+    id: 'COR-05',
+    caseId: 'case-001',
+    title: 'Repeated Pier 4 Warehouse References Across 5 Files',
+    category: 'Related Location',
+    entities: ['Pier 4 Warehouse'],
+    supportingEvidenceIds: ['EV-101', 'EV-102', 'EV-103', 'EV-107', 'EV-108'],
+    timestamps: ['2026-11-18 23:14 – 23:45'],
+    confidence: 98,
+    origin: 'Investigator Confirmed',
+    status: 'confirmed',
+    summary: 'Five independent sources converge on Pier 4 Warehouse Terminal B within a 35-minute operational window.',
+    graphNodeIds: ['n-loc-1'],
+  },
+];
+
+export const INITIAL_INSIGHTS: InsightItem[] = [
+  {
+    id: 'INS-01',
+    caseId: 'case-001',
+    severity: 'Timeline Overlap',
+    title: '4-Second Alignment Between Encrypted Chat & Physical Door Breach',
+    description:
+      'In EV-105, Victor Mercer texts "Keycard #884-K cleared gate" at 23:29, matching the exact 23:29:04 Port Security audit log (EV-109).',
+    supportingEvidenceIds: ['EV-105', 'EV-109'],
+    status: 'pending_review',
+    recommendedAction: 'Cross-examine Nadia Kestrel’s 17:00 missing-badge report against harbor shuttle logs.',
+  },
+  {
+    id: 'INS-02',
+    caseId: 'case-001',
+    severity: 'Gap Detected',
+    title: 'Missing CCTV Coverage Between 23:14 and 23:28 at North Annex',
+    description:
+      'UNIDENTIFIED-04 was captured at 23:14:09 (EV-101) and the silver sedan arrived at 23:28:41 (EV-103), leaving a 14-minute blind spot inside the annex corridor.',
+    supportingEvidenceIds: ['EV-101', 'EV-103'],
+    status: 'pending_review',
+    recommendedAction: 'Request backup footage from Camera 05 (Loading Bay Interior) to bridge the 14-minute gap.',
+  },
+  {
+    id: 'INS-03',
+    caseId: 'case-001',
+    severity: 'Entity Cluster',
+    title: 'Phone +1-555-0194 Acts as Central Communication Hub',
+    description:
+      'All five subpoenaed calls in EV-104 and all key instructions in EV-102 and EV-105 originate from or terminate at +1-555-0194.',
+    supportingEvidenceIds: ['EV-102', 'EV-104', 'EV-105'],
+    status: 'verified',
+    recommendedAction: 'Maintain active correlation link to Victor Mercer in Knowledge Graph.',
+  },
+  {
+    id: 'INS-04',
+    caseId: 'case-001',
+    severity: 'High Lead',
+    title: 'Unidentified Subject Facial Crop Awaits Human Verification',
+    description:
+      'EV-101 contains a partial facial capture of UNIDENTIFIED-04. TraceX has intentionally withheld identity attribution pending human review.',
+    supportingEvidenceIds: ['EV-101', 'EV-104'],
+    status: 'pending_review',
+    recommendedAction: 'Open Suspect Database → UNIDENTIFIED-04 to confirm or label the individual.',
+  },
+];
