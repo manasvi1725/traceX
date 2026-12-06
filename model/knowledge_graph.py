@@ -220,19 +220,46 @@ def build_graph():
         acc.add(ensure(t["src"]), "TRANSFERRED_TO", ensure(t["dst"]), t["evidence_id"], t["time"], amount=t["amount"],
                 detail=f"{t['amount']:,.0f} {t.get('mode') or ''} {t.get('ref') or ''}".strip(), source="statement", confidence=0.95)
 
+
     # 7) faces seen together + spoke-in
-    for eid in db.DB.evidence.distinct("_id", {"kind": {"$in": ["image", "video"]}}):
+    for eid in db.DB.evidence.distinct(
+        "_id", {"kind": {"$in": ["image", "video"]}}
+    ):
         for a, b in combinations(people_in(eid), 2):
-            acc.add(a, "SEEN_WITH", b, eid, evidence_start(eid) and evidence_start(eid).isoformat(), source="face_match",
-                    confidence=0.85, detail=f"both faces in {eid}")
-    for u in db.DB.utterances.aggregate([{"$match": {"voice_id": {"$ne": None}}},
-                                      {"$group": {"_id": {"v": "$voice_id", "e": "$evidence_id"}, "n": {"$sum": 1}}}]):
+            acc.add(
+                a,
+                "SEEN_WITH",
+                b,
+                eid,
+                evidence_start(eid) and evidence_start(eid).isoformat(),
+                source="face_match",
+                confidence=0.85,
+                detail=f"both faces in {eid}"
+            )
+
+    for u in db.DB.utterances.aggregate([
+        {"$match": {"voice_id": {"$ne": None}}},
+        {
+            "$group": {
+                "_id": {
+                    "v": "$voice_id",
+                    "e": "$evidence_id"
+                },
+                "n": {"$sum": 1}
+            }
+        }
+    ]):
         v = db.DB.voices.find_one({"_id": u["_id"]["v"]})
-            if v and v.get("person_id") and person(v["person_id"]):
+
+        if v and v.get("person_id") and person(v["person_id"]):
             pid = person(v["person_id"])["_id"]
+
             if pid in nodes:
                 nodes[pid]["evidence"].add(u["_id"]["e"])
-                nodes[pid]["attrs"].setdefault("spoke_in", []).append(u["_id"]["e"])
+                nodes[pid]["attrs"].setdefault(
+                    "spoke_in", []
+                ).append(u["_id"]["e"])
+
 
     # 8) identifiers mentioned in text (regex) — and by whom
     for a in db.DB.assertions.find({"kind": "identifier"}):

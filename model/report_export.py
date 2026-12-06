@@ -8,7 +8,7 @@ from case_profiles import (
     case_profile,
 )
 
-from patterns import SEV
+from pattern_detection import SEV
 
 from timeline import timeline_df
 

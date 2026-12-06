@@ -21,7 +21,7 @@ from identity_store import canon_node
 
 from timeline import _lbl, timeline_df
 
-from patterns import SEV
+from pattern_detection import SEV
 
 def verify_edges(batch=60):
     """Gemini checks every AI-derived edge strictly against its own quotes/details → supported / weak / contradicted."""

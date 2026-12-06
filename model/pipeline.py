@@ -20,7 +20,7 @@ from gemini_analysis import (
 )
 
 from knowledge_graph import build_graph
-from patterns import detect_patterns
+from pattern_detection import detect_patterns
 from timeline import build_timeline
 from report_export import export_report
 

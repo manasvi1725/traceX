@@ -6,23 +6,26 @@ import time
 import logging
 import datetime as dt
 import subprocess
+import base64
 
 from pathlib import Path
 from pymongo import MongoClient, ReturnDocument, ASCENDING
 from bson import json_util
 
+import config
 from config import MONGO_URI, slug
 
 
-# --------------------------------------------------
+# ==================================================
 # PATH CONFIGURATION
-# --------------------------------------------------
-
-# Use ROOT from config.py if available; otherwise use BASE_DIR.
-import config
+# ==================================================
 
 ROOT = Path(
-    getattr(config, "ROOT", getattr(config, "BASE_DIR", Path(__file__).resolve().parent))
+    getattr(
+        config,
+        "ROOT",
+        getattr(config, "BASE_DIR", Path(__file__).resolve().parent)
+    )
 )
 
 OUT_DIR = Path(
@@ -33,36 +36,28 @@ ROOT.mkdir(parents=True, exist_ok=True)
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 
 
-# --------------------------------------------------
-# MONGODB CONFIGURATION
-# --------------------------------------------------
+# ==================================================
+# MONGODB CONNECTION
+# ==================================================
 
-# Atlas connection is required.
 if not MONGO_URI or MONGO_URI.startswith("YOUR_"):
     raise ValueError(
         "MONGO_URI is missing. Set your MongoDB Atlas connection string."
     )
 
-LOCAL_MONGO = False
-MONGO_URI_EFFECTIVE = MONGO_URI
-
-# Connect to MongoDB
 mongo = MongoClient(
-    MONGO_URI_EFFECTIVE,
+    MONGO_URI,
     serverSelectionTimeoutMS=15000
 )
 
-# Verify connection
 mongo.admin.command("ping")
 
-
-# Investigation registry
 REGISTRY = mongo["evidence_registry"]["investigations"]
 
 
-# --------------------------------------------------
+# ==================================================
 # COLLECTIONS
-# --------------------------------------------------
+# ==================================================
 
 COLLECTIONS = [
     "case",
@@ -91,12 +86,13 @@ COLLECTIONS = [
 ]
 
 
-# --------------------------------------------------
+# ==================================================
 # ACTIVE INVESTIGATION STATE
-# --------------------------------------------------
+# ==================================================
 
 INVESTIGATOR_ID = None
 CASE_ID = None
+
 DB = None
 DB_NAME = None
 
@@ -107,81 +103,565 @@ FACES_DIR = None
 VOICES_DIR = None
 
 
-# --------------------------------------------------
-# CASE EXPORT / IMPORT
-# --------------------------------------------------
+# ==================================================
+# CASE-SAFE ID HANDLING
+# ==================================================
 
-def export_case(path=None):
+def _case_prefix(case_id):
+    """Create a stable internal namespace for a case."""
+
+    encoded = base64.urlsafe_b64encode(
+        str(case_id).encode("utf-8")
+    ).decode("ascii").rstrip("=")
+
+    return f"__case_{encoded}__"
+
+
+def _encode_id(value, case_id):
     """
-    Snapshot every collection of the current investigation.
+    Convert a logical MongoDB _id into a case-specific
+    physical MongoDB _id.
 
-    This preserves the original snapshot functionality.
+    Existing modules continue seeing their original IDs.
     """
 
-    require_case()
+    prefix = _case_prefix(case_id)
 
-    path = Path(path or OUT_DIR / "db_snapshot.json")
-    path.parent.mkdir(parents=True, exist_ok=True)
+    raw = json_util.dumps(value)
 
-    snap = {
-        collection: list(DB[collection].find())
-        for collection in COLLECTIONS
-    }
+    encoded = base64.urlsafe_b64encode(
+        raw.encode("utf-8")
+    ).decode("ascii").rstrip("=")
 
-    path.write_text(
-        json_util.dumps(snap),
-        encoding="utf-8"
+    return prefix + encoded
+
+
+def _decode_id(value, case_id):
+    """Convert an internal MongoDB _id back to its logical ID."""
+
+    if not isinstance(value, str):
+        return value
+
+    prefix = _case_prefix(case_id)
+
+    if not value.startswith(prefix):
+        return value
+
+    encoded = value[len(prefix):]
+
+    padding = "=" * (-len(encoded) % 4)
+
+    raw = base64.urlsafe_b64decode(
+        encoded + padding
+    ).decode("utf-8")
+
+    return json_util.loads(raw)
+
+
+def _transform_filter(value, case_id):
+    """
+    Transform _id filters recursively.
+
+    Supports:
+    - Direct _id matches
+    - $in / $nin
+    - $or / $and
+    - Nested MongoDB query conditions
+    """
+
+    if isinstance(value, list):
+        return [
+            _transform_filter(item, case_id)
+            for item in value
+        ]
+
+    if not isinstance(value, dict):
+        return value
+
+    result = {}
+
+    for key, item in value.items():
+
+        if key == "_id":
+
+            if isinstance(item, dict):
+
+                transformed = {}
+
+                for operator, operand in item.items():
+
+                    if operator in ("$in", "$nin", "$all"):
+                        transformed[operator] = [
+                            _encode_id(x, case_id)
+                            for x in operand
+                        ]
+
+                    elif operator in ("$eq", "$ne"):
+                        transformed[operator] = (
+                            _encode_id(operand, case_id)
+                        )
+
+                    else:
+                        transformed[operator] = operand
+
+                result[key] = transformed
+
+            else:
+                result[key] = _encode_id(item, case_id)
+
+        elif key.startswith("$"):
+            result[key] = _transform_filter(item, case_id)
+
+        else:
+            result[key] = item
+
+    return result
+
+
+def _decode_document(document, case_id):
+    """Restore the original logical _id in returned documents."""
+
+    if document is None:
+        return None
+
+    document = dict(document)
+
+    if "_id" in document:
+        document["_id"] = _decode_id(
+            document["_id"],
+            case_id
+        )
+
+    return document
+
+
+def _prepare_document(document, investigator, case_id):
+    """Attach case metadata and namespace the document ID."""
+
+    document = dict(document)
+
+    document["investigator_id"] = investigator
+    document["case_id"] = case_id
+
+    if "_id" in document:
+        document["_id"] = _encode_id(
+            document["_id"],
+            case_id
+        )
+
+    return document
+
+
+def _prepare_update(update, investigator, case_id):
+    """Add case metadata automatically when an upsert inserts."""
+
+    if isinstance(update, list):
+        raise NotImplementedError(
+            "Aggregation-pipeline updates are not supported "
+            "by the case adapter."
+        )
+
+    update = dict(update)
+
+    set_on_insert = dict(
+        update.get("$setOnInsert", {})
     )
 
-    return path
+    set_on_insert["investigator_id"] = investigator
+    set_on_insert["case_id"] = case_id
+
+    update["$setOnInsert"] = set_on_insert
+
+    return update
 
 
-def import_case(path=None):
+# ==================================================
+# CURSOR ADAPTER
+# ==================================================
+
+class CaseCursor:
+
+    def __init__(self, cursor, case_id):
+        self.cursor = cursor
+        self.case_id = case_id
+
+    def __iter__(self):
+        for document in self.cursor:
+            yield _decode_document(
+                document,
+                self.case_id
+            )
+
+    def __next__(self):
+        return _decode_document(
+            next(self.cursor),
+            self.case_id
+        )
+
+    def __getattr__(self, name):
+        result = getattr(self.cursor, name)
+
+        if callable(result):
+
+            def wrapper(*args, **kwargs):
+                returned = result(*args, **kwargs)
+
+                if returned is self.cursor:
+                    return self
+
+                return returned
+
+            return wrapper
+
+        return result
+
+
+# ==================================================
+# CASE-AWARE COLLECTION ADAPTER
+# ==================================================
+
+class CaseCollection:
+
+    def __init__(self, collection, investigator, case_id):
+        self.collection = collection
+        self.investigator = investigator
+        self.case_id = case_id
+
+    def _scope(self, query=None):
+
+        query = _transform_filter(
+            query or {},
+            self.case_id
+        )
+
+        query["case_id"] = self.case_id
+
+        return query
+
+    def find(self, filter=None, *args, **kwargs):
+
+        cursor = self.collection.find(
+            self._scope(filter),
+            *args,
+            **kwargs
+        )
+
+        return CaseCursor(cursor, self.case_id)
+
+    def find_one(self, filter=None, *args, **kwargs):
+
+        result = self.collection.find_one(
+            self._scope(filter),
+            *args,
+            **kwargs
+        )
+
+        return _decode_document(
+            result,
+            self.case_id
+        )
+
+    def insert_one(self, document, **kwargs):
+
+        document = _prepare_document(
+            document,
+            self.investigator,
+            self.case_id
+        )
+
+        return self.collection.insert_one(
+            document,
+            **kwargs
+        )
+
+    def insert_many(self, documents, **kwargs):
+
+        documents = [
+            _prepare_document(
+                document,
+                self.investigator,
+                self.case_id
+            )
+            for document in documents
+        ]
+
+        return self.collection.insert_many(
+            documents,
+            **kwargs
+        )
+
+    def update_one(
+        self,
+        filter,
+        update,
+        upsert=False,
+        **kwargs
+    ):
+
+        return self.collection.update_one(
+            self._scope(filter),
+            _prepare_update(
+                update,
+                self.investigator,
+                self.case_id
+            ),
+            upsert=upsert,
+            **kwargs
+        )
+
+    def update_many(
+        self,
+        filter,
+        update,
+        upsert=False,
+        **kwargs
+    ):
+
+        return self.collection.update_many(
+            self._scope(filter),
+            _prepare_update(
+                update,
+                self.investigator,
+                self.case_id
+            ),
+            upsert=upsert,
+            **kwargs
+        )
+
+    def replace_one(
+        self,
+        filter,
+        replacement,
+        upsert=False,
+        **kwargs
+    ):
+
+        replacement = _prepare_document(
+            replacement,
+            self.investigator,
+            self.case_id
+        )
+
+        return self.collection.replace_one(
+            self._scope(filter),
+            replacement,
+            upsert=upsert,
+            **kwargs
+        )
+
+    def delete_one(self, filter, **kwargs):
+
+        return self.collection.delete_one(
+            self._scope(filter),
+            **kwargs
+        )
+
+    def delete_many(self, filter, **kwargs):
+
+        return self.collection.delete_many(
+            self._scope(filter),
+            **kwargs
+        )
+
+    def distinct(self, key, filter=None, **kwargs):
+
+        values = self.collection.distinct(
+            key,
+            self._scope(filter),
+            **kwargs
+        )
+
+        if key == "_id":
+            return [
+                _decode_id(value, self.case_id)
+                for value in values
+            ]
+
+        return values
+
+    def count_documents(self, filter, **kwargs):
+
+        return self.collection.count_documents(
+            self._scope(filter),
+            **kwargs
+        )
+
+    def aggregate(self, pipeline, **kwargs):
+        """
+        Automatically restrict aggregation to the active case.
+
+        $out and $merge are blocked because they can write
+        outside the normal case-aware collection interface.
+        """
+
+        pipeline = list(pipeline)
+
+        if any(
+            "$out" in stage or "$merge" in stage
+            for stage in pipeline
+        ):
+            raise NotImplementedError(
+                "$out and $merge are disabled in the case adapter."
+            )
+
+        match = {
+            "$match": {
+                "case_id": self.case_id
+            }
+        }
+
+        if pipeline and "$geoNear" in pipeline[0]:
+            raise NotImplementedError(
+                "Case filtering with $geoNear needs a custom pipeline."
+            )
+
+        if pipeline and "$match" in pipeline[0]:
+
+            first_match = pipeline[0]["$match"]
+
+            pipeline[0] = {
+                "$match": {
+                    "$and": [
+                        first_match,
+                        {"case_id": self.case_id}
+                    ]
+                }
+            }
+
+        else:
+            pipeline.insert(0, match)
+
+        return self.collection.aggregate(
+            pipeline,
+            **kwargs
+        )
+
+    def find_one_and_update(
+        self,
+        filter,
+        update,
+        **kwargs
+    ):
+
+        if kwargs.get("upsert"):
+            update = _prepare_update(
+                update,
+                self.investigator,
+                self.case_id
+            )
+
+        result = self.collection.find_one_and_update(
+            self._scope(filter),
+            update,
+            **kwargs
+        )
+
+        return _decode_document(
+            result,
+            self.case_id
+        )
+
+    def find_one_and_delete(self, filter, **kwargs):
+
+        result = self.collection.find_one_and_delete(
+            self._scope(filter),
+            **kwargs
+        )
+
+        return _decode_document(
+            result,
+            self.case_id
+        )
+
+    def find_one_and_replace(
+        self,
+        filter,
+        replacement,
+        **kwargs
+    ):
+
+        replacement = _prepare_document(
+            replacement,
+            self.investigator,
+            self.case_id
+        )
+
+        result = self.collection.find_one_and_replace(
+            self._scope(filter),
+            replacement,
+            **kwargs
+        )
+
+        return _decode_document(
+            result,
+            self.case_id
+        )
+
+    def create_index(self, keys, **kwargs):
+
+        return self.collection.create_index(
+            keys,
+            **kwargs
+        )
+
+    def __getattr__(self, name):
+        return getattr(self.collection, name)
+
+
+# ==================================================
+# CASE-AWARE DATABASE ADAPTER
+# ==================================================
+
+class CaseDatabase:
+
+    def __init__(self, database, investigator, case_id):
+
+        self.database = database
+        self.investigator = investigator
+        self.case_id = case_id
+
+        self._collections = {}
+
+    def __getitem__(self, collection_name):
+
+        if collection_name not in self._collections:
+
+            self._collections[collection_name] = CaseCollection(
+                self.database[collection_name],
+                self.investigator,
+                self.case_id
+            )
+
+        return self._collections[collection_name]
+
+    def __getattr__(self, name):
+
+        if name.startswith("_"):
+            raise AttributeError(name)
+
+        return self[name]
+
+
+# ==================================================
+# DATABASE NAME
+# ==================================================
+
+def db_name_for(investigator, case_id=None):
     """
-    Restore an investigation from a JSON snapshot.
+    One database per investigator.
+
+    All cases belonging to that investigator share
+    the same MongoDB database.
     """
 
-    require_case()
-
-    path = Path(path or OUT_DIR / "db_snapshot.json")
-
-    if not path.exists():
-        return False
-
-    snap = json_util.loads(
-        path.read_text(encoding="utf-8")
-    )
-
-    for collection, docs in snap.items():
-
-        DB[collection].delete_many({})
-
-        if docs:
-            DB[collection].insert_many(docs)
-
-    return True
+    return f"investigator_{slug(investigator, 40)}"
 
 
-# --------------------------------------------------
-# INVESTIGATION DATABASE MANAGEMENT
-# --------------------------------------------------
-
-def db_name_for(investigator, case_id):
-    """
-    Generate a separate MongoDB database name
-    for each investigator and investigation.
-    """
-
-    return (
-        f"inv_{slug(investigator, 18)}_"
-        f"{slug(case_id, 24)}"
-    )
-
+# ==================================================
+# CASE ID GENERATION
+# ==================================================
 
 def new_case_id(title):
-    """
-    Generate a unique investigation ID.
-    """
 
     return (
         f"{dt.date.today():%Y%m%d}_"
@@ -190,28 +670,89 @@ def new_case_id(title):
     )
 
 
-def require_case():
-    """
-    Ensure an investigation is currently open.
-    """
+# ==================================================
+# ACTIVE CASE VALIDATION
+# ==================================================
 
-    if DB is None:
+def require_case():
+
+    if DB is None or CASE_ID is None:
         raise RuntimeError(
             "No investigation open. "
-            "Use open_investigation() to open or create one."
+            "Use open_investigation() first."
         )
 
 
-def open_investigation(investigator, case_id, title=None):
-    """
-    Switch every later step to this investigation.
+# ==================================================
+# CASE EXPORT
+# ==================================================
 
-    Each investigation gets:
-    - Its own MongoDB database
-    - Its own case directory
-    - Its own evidence inbox
-    - Its own evidence, face and voice folders
-    """
+def export_case(path=None):
+
+    require_case()
+
+    path = Path(
+        path or OUT_DIR / "db_snapshot.json"
+    )
+
+    path.parent.mkdir(
+        parents=True,
+        exist_ok=True
+    )
+
+    snapshot = {}
+
+    for collection in COLLECTIONS:
+
+        snapshot[collection] = list(
+            DB[collection].find({})
+        )
+
+    path.write_text(
+        json_util.dumps(snapshot),
+        encoding="utf-8"
+    )
+
+    return path
+
+
+# ==================================================
+# CASE IMPORT
+# ==================================================
+
+def import_case(path=None):
+
+    require_case()
+
+    path = Path(
+        path or OUT_DIR / "db_snapshot.json"
+    )
+
+    if not path.exists():
+        return False
+
+    snapshot = json_util.loads(
+        path.read_text(encoding="utf-8")
+    )
+
+    for collection, documents in snapshot.items():
+
+        if collection not in COLLECTIONS:
+            continue
+
+        DB[collection].delete_many({})
+
+        if documents:
+            DB[collection].insert_many(documents)
+
+    return True
+
+
+# ==================================================
+# OPEN INVESTIGATION
+# ==================================================
+
+def open_investigation(investigator, case_id, title=None):
 
     global INVESTIGATOR_ID
     global CASE_ID
@@ -224,9 +765,18 @@ def open_investigation(investigator, case_id, title=None):
     global VOICES_DIR
     global OUT_DIR
 
+    investigator = str(investigator).strip()
+    case_id = str(case_id).strip()
+
+    if not investigator or not case_id:
+        raise ValueError(
+            "investigator and case_id are required."
+        )
+
     INVESTIGATOR_ID = investigator
     CASE_ID = case_id
 
+    # Local folders remain separate for every case.
     CASE_DIR = (
         ROOT
         / slug(investigator)
@@ -239,7 +789,6 @@ def open_investigation(investigator, case_id, title=None):
     VOICES_DIR = CASE_DIR / "voices"
     OUT_DIR = CASE_DIR / "outputs"
 
-    # Create investigation directories.
     for directory in (
         INBOX_DIR,
         EVIDENCE_DIR,
@@ -248,104 +797,119 @@ def open_investigation(investigator, case_id, title=None):
         OUT_DIR,
         CASE_DIR / "known_photos"
     ):
-        directory.mkdir(parents=True, exist_ok=True)
+        directory.mkdir(
+            parents=True,
+            exist_ok=True
+        )
 
-    # Select the investigation-specific database.
-    DB_NAME = db_name_for(investigator, case_id)
+    # One shared MongoDB database per investigator.
+    DB_NAME = db_name_for(investigator)
 
-    DB = mongo[DB_NAME]
-   
+    raw_database = mongo[DB_NAME]
+
+    # Existing modules continue using db.DB.
+    DB = CaseDatabase(
+        raw_database,
+        investigator,
+        case_id
+    )
 
     # --------------------------------------------------
     # DATABASE INDEXES
     # --------------------------------------------------
 
+    # SHA256 must be unique only within an individual case.
+    
+    # SHA256 must be unique only within a case,
+    # and only when a valid SHA256 string exists.
+    index_name = "case_id_1_sha256_1"
+    expected_filter = {"sha256": {"$type": "string"}}
+
+    existing_index = DB.evidence.index_information().get(index_name)
+
+    if (
+        existing_index
+        and existing_index.get("partialFilterExpression") != expected_filter
+    ):
+        DB.evidence.drop_index(index_name)
+
     DB.evidence.create_index(
-        "sha256",
-        unique=True
+        [
+            ("case_id", ASCENDING),
+            ("sha256", ASCENDING)
+        ],
+        unique=True,
+        partialFilterExpression=expected_filter
     )
 
-    DB.persons.create_index(
-        "aliases_norm"
-    )
+
+    DB.persons.create_index("aliases_norm")
 
     DB.faces.create_index([
         ("person_id", ASCENDING),
         ("evidence_id", ASCENDING)
     ])
 
-    DB.sightings.create_index(
-        "evidence_id"
-    )
-
-    DB.utterances.create_index(
-        "evidence_id"
-    )
-
-    DB.assertions.create_index(
-        "evidence_id"
-    )
+    DB.sightings.create_index("evidence_id")
+    DB.utterances.create_index("evidence_id")
+    DB.assertions.create_index("evidence_id")
 
     DB.calls.create_index([
         ("a", ASCENDING),
         ("b", ASCENDING)
     ])
 
-    DB.messages.create_index(
-        "evidence_id"
-    )
+    DB.messages.create_index("evidence_id")
 
     DB.transactions.create_index([
         ("src", ASCENDING),
         ("dst", ASCENDING)
     ])
 
-    DB.identifiers.create_index(
-        "person_id"
-    )
-
-    DB.timeline.create_index(
-        "t"
-    )
+    DB.identifiers.create_index("person_id")
+    DB.timeline.create_index("t")
 
     # --------------------------------------------------
     # CASE METADATA
     # --------------------------------------------------
 
-    meta = {
-        "investigator": investigator,
-        "case_id": case_id,
-        "db": DB_NAME
-    }
-
     case_file = CASE_DIR / "case.json"
 
-    prev = (
-        json.loads(case_file.read_text(encoding="utf-8"))
+    previous = (
+        json.loads(
+            case_file.read_text(encoding="utf-8")
+        )
         if case_file.exists()
         else {}
     )
 
-    meta["title"] = (
-        title
-        or prev.get("title")
-        or case_id
-    )
-
-    meta["created_at"] = (
-        prev.get("created_at")
-        or now()
-    )
+    meta = {
+        "investigator": investigator,
+        "investigator_id": investigator,
+        "case_id": case_id,
+        "db": DB_NAME,
+        "title": title or previous.get("title") or case_id,
+        "created_at": previous.get("created_at") or now()
+    }
 
     case_file.write_text(
-        json.dumps(meta, indent=1),
+        json.dumps(meta, indent=2),
         encoding="utf-8"
     )
 
-    # Update the central investigation registry.
+    # Every investigator/case combination has its own registry entry.
+    registry_id = (
+        f"{slug(investigator, 40)}::{slug(case_id, 40)}"
+    )
+
     REGISTRY.update_one(
-        {"_id": DB_NAME},
-        {"$set": meta},
+        {"_id": registry_id},
+        {
+            "$set": meta,
+            "$setOnInsert": {
+                "registry_id": registry_id
+            }
+        },
         upsert=True
     )
 
@@ -357,19 +921,11 @@ def open_investigation(investigator, case_id, title=None):
     print("Evidence inbox:", INBOX_DIR)
 
 
-# --------------------------------------------------
+# ==================================================
 # LIST INVESTIGATIONS
-# --------------------------------------------------
+# ==================================================
 
 def list_investigations(investigator):
-    """
-    Get investigations from:
-    1. MongoDB registry
-    2. Existing case folders
-
-    This preserves the original fallback that allows
-    cases to be found after local MongoDB restarts.
-    """
 
     found = {
         record["case_id"]: record
@@ -403,11 +959,11 @@ def list_investigations(investigator):
     )
 
 
-# --------------------------------------------------
+# ==================================================
 # DATABASE UTILITIES
-# --------------------------------------------------
+# ==================================================
+
 def now():
-    """Return the current timezone-aware UTC timestamp."""
 
     return dt.datetime.now(
         dt.timezone.utc
@@ -415,9 +971,6 @@ def now():
 
 
 def next_id(prefix):
-    """
-    Generate sequential IDs using MongoDB counters.
-    """
 
     require_case()
 
@@ -432,12 +985,13 @@ def next_id(prefix):
 
 
 def save_case():
+
     if DB is not None:
         export_case()
 
 
-# --------------------------------------------------
+# ==================================================
 # CONNECTION STATUS
-# --------------------------------------------------
+# ==================================================
 
 print("MongoDB connected successfully.")
