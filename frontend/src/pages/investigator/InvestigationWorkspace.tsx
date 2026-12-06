@@ -34,6 +34,7 @@ export const InvestigationWorkspace: React.FC = () => {
   );
   const [summary, setSummary] = useState<string>(ctx.case_summary || '');
   const [savedNotice, setSavedNotice] = useState(false);
+  const [contextError, setContextError] = useState<string | null>(null);
 
   useEffect(() => {
     setCaseType(ctx.case_type);
@@ -43,13 +44,19 @@ export const InvestigationWorkspace: React.FC = () => {
 
   const handleSaveContext = async (e: React.FormEvent) => {
     e.preventDefault();
-    await updateCaseContext(currentCase.id, {
-      case_type: caseType,
-      amount_threshold: threshold ? Number(threshold) : undefined,
-      case_summary: summary,
-    });
-    setSavedNotice(true);
-    setTimeout(() => setSavedNotice(false), 2500);
+    setContextError(null);
+    try {
+      await updateCaseContext(currentCase.id, {
+        case_type: caseType,
+        amount_threshold: threshold ? Number(threshold) : undefined,
+        case_summary: summary,
+      });
+      setSavedNotice(true);
+      setTimeout(() => setSavedNotice(false), 2500);
+    } catch (err) {
+      setSavedNotice(false);
+      setContextError(err instanceof Error ? err.message : 'Case context could not be saved.');
+    }
   };
 
   const caseEvidence = currentCase.collections.evidence;
@@ -230,7 +237,12 @@ export const InvestigationWorkspace: React.FC = () => {
                       Saved to case context.
                     </span>
                   ) : (
-                    <span />
+                    <span
+                      role={contextError ? 'alert' : undefined}
+                      className={contextError ? 'font-mono text-xs text-[#C9382B]' : undefined}
+                    >
+                      {contextError || ''}
+                    </span>
                   )}
                   <RetroButton type="submit" variant="primary" size="sm">
                     <Save className="w-3.5 h-3.5" /> Save Context

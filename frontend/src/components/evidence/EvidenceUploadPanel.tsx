@@ -12,7 +12,7 @@ import { RetroButton, RetroWindow } from '@/components/retro/RetroWindow';
 import { UploadEvidenceResult, useData } from '@/context/DataContext';
 import { useAuth } from '@/context/AuthContext';
 import { detectSchemaEvidenceKind } from '@/lib/forensics';
-import { EvidenceKind, SCHEMA_EVIDENCE_KINDS } from '@/types/tracex';
+import { EvidenceKind } from '@/types/tracex';
 import { formatBytes } from '@/lib/utils';
 
 interface EvidenceUploadPanelProps {
@@ -83,10 +83,6 @@ export const EvidenceUploadPanel: React.FC<EvidenceUploadPanelProps> = ({ onUplo
     setError(null);
   };
 
-  const updateKind = (index: number, kind: EvidenceKind) => {
-    setStaged((prev) => prev.map((entry, i) => (i === index ? { ...entry, kind } : entry)));
-  };
-
   const removeFile = (index: number) => {
     setStaged((prev) => prev.filter((_, idx) => idx !== index));
   };
@@ -123,7 +119,7 @@ export const EvidenceUploadPanel: React.FC<EvidenceUploadPanelProps> = ({ onUplo
       const processed = await uploadEvidenceFiles(
         staged.map((entry) => ({
           file: entry.file,
-          kindOverride: entry.kind,
+          kindOverride: apiEnabled ? undefined : entry.kind,
           description,
           caseId: targetCaseId,
           uploadedBy: user?.fullName || 'TraceX User',
@@ -137,10 +133,10 @@ export const EvidenceUploadPanel: React.FC<EvidenceUploadPanelProps> = ({ onUplo
       setDescription('');
       onUploaded?.(processed);
       setTimeout(() => setProgress(null), 900);
-    } catch {
+    } catch (err) {
       window.clearInterval(timer);
       setProgress(null);
-      setError('Evidence registration failed. Please retry.');
+      setError(err instanceof Error ? err.message : 'Evidence registration failed.');
     }
   };
 
@@ -218,7 +214,7 @@ export const EvidenceUploadPanel: React.FC<EvidenceUploadPanelProps> = ({ onUplo
             </div>
           </div>
 
-          {/* Staged Files with editable schema kind */}
+          {/* Staged files use inferred kinds; the model determines the final live kind. */}
           {staged.length > 0 && (
             <div className="space-y-2">
               <p className="font-mono text-xs font-bold text-[#18254A]">
@@ -244,18 +240,9 @@ export const EvidenceUploadPanel: React.FC<EvidenceUploadPanelProps> = ({ onUplo
                       </div>
                     </div>
 
-                    <select
-                      value={entry.kind}
-                      onChange={(e) => updateKind(idx, e.target.value as EvidenceKind)}
-                      className="win95-inset px-2 py-1 text-[11px] font-mono bg-[#F3F0E8]"
-                      aria-label={`Kind for ${entry.file.name}`}
-                    >
-                      {SCHEMA_EVIDENCE_KINDS.map((k) => (
-                        <option key={k} value={k}>
-                          {k}
-                        </option>
-                      ))}
-                    </select>
+                    <span className="font-mono text-[10px] text-[#555551]">
+                      inferred: {entry.kind}
+                    </span>
 
                     <button
                       type="button"

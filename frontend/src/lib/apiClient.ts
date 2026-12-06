@@ -11,6 +11,8 @@ import {
 const API_URL_STORAGE_KEY = 'tracex_backend_api_url_v1';
 const API_MODE_STORAGE_KEY = 'tracex_backend_api_enabled_v1';
 
+type AccessTokenProvider = () => Promise<string | null>;
+
 export function getDefaultApiBaseUrl(): string {
   const envUrl = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim();
   if (envUrl) return envUrl.replace(/\/+$/, '');
@@ -53,21 +55,37 @@ export interface BackendCaseSummary {
 }
 
 class TraceXApiClient {
+  private accessTokenProvider: AccessTokenProvider | null = null;
+
   private get baseUrl(): string {
     return getDefaultApiBaseUrl();
   }
 
-  private async request<T>(path: string, init?: RequestInit): Promise<T> {
+  setAccessTokenProvider(provider: AccessTokenProvider | null): void {
+    this.accessTokenProvider = provider;
+  }
+
+  private async request<T>(
+    path: string,
+    init?: RequestInit,
+    requiresAuthentication = true
+  ): Promise<T> {
+    const token = requiresAuthentication ? await this.accessTokenProvider?.() : null;
+    if (requiresAuthentication && !token) {
+      throw new Error('A valid Clerk session is required for this request.');
+    }
+
     const res = await fetch(`${this.baseUrl}${path}`, {
       ...init,
       headers: {
         ...(init?.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
         ...(init?.headers || {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
     });
     if (!res.ok) {
-      const text = await res.text().catch(() => '');
-      throw new Error(`API ${res.status} ${res.statusText}: ${text || path}`);
+      const errorText = await res.text();
+      throw new Error(`API ${res.status} ${res.statusText}: ${errorText || path}`);
     }
     return (await res.json()) as T;
   }
@@ -75,7 +93,7 @@ class TraceXApiClient {
   async healthCheck(): Promise<{ ok: boolean; latencyMs: number; message: string }> {
     const start = performance.now();
     try {
-      await this.request<unknown>('/health');
+      await this.request<unknown>('/health', undefined, false);
       return {
         ok: true,
         latencyMs: Math.round(performance.now() - start),

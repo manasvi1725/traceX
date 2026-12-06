@@ -5,7 +5,6 @@ import { RetroButton, RetroWindow } from '@/components/retro/RetroWindow';
 import { PixelCassetteIcon } from '@/components/retro/PixelIcons';
 import { useAuth } from '@/context/AuthContext';
 import { useData } from '@/context/DataContext';
-import { apiClient } from '@/lib/apiClient';
 
 export const InvestigatorSettingsPage: React.FC = () => {
   const { user } = useAuth();
@@ -39,11 +38,19 @@ export const InvestigatorSettingsPage: React.FC = () => {
   const handleTestHealth = async () => {
     setTesting(true);
     setProbeMessage(null);
-    await configureBackendApi(urlInput, true);
-    setLiveEnabled(true);
-    const res = await apiClient.healthCheck();
-    setProbeMessage(`${res.ok ? 'OK' : 'FAILED'} (${res.latencyMs}ms): ${res.message}`);
-    setTesting(false);
+    try {
+      const result = await configureBackendApi(urlInput, true);
+      setLiveEnabled(true);
+      setProbeMessage(
+        result
+          ? `${result.ok ? 'OK' : 'FAILED'} (${result.latencyMs}ms): ${result.message}`
+          : 'Backend health check was not run.'
+      );
+    } catch (err) {
+      setProbeMessage(err instanceof Error ? err.message : 'Backend health check failed.');
+    } finally {
+      setTesting(false);
+    }
   };
 
   return (
@@ -68,7 +75,7 @@ export const InvestigatorSettingsPage: React.FC = () => {
                 required
                 value={urlInput}
                 onChange={(e) => setUrlInput(e.target.value)}
-                placeholder="http://localhost:8000"
+                placeholder="http://127.0.0.1:8000"
                 className="w-full win95-inset px-3 py-2 text-xs font-mono bg-[#FFFDF5]"
               />
               <p className="font-mono text-[10px] text-[#555551] mt-1">
@@ -83,7 +90,7 @@ export const InvestigatorSettingsPage: React.FC = () => {
                 onChange={(e) => setLiveEnabled(e.target.checked)}
                 className="accent-[#18254A]"
               />
-              Enable live backend API sync (falls back gracefully to local cache if unreachable)
+              Enable live backend sync; failed live writes are not saved locally.
             </label>
 
             <div className="win95-inset p-2.5 bg-[#F3F0E8] font-mono text-xs flex items-center justify-between gap-2">
@@ -108,14 +115,20 @@ export const InvestigatorSettingsPage: React.FC = () => {
             </div>
 
             {(apiError || probeMessage) && (
-              <div
-                className={`px-3 py-2 border font-mono text-xs ${
-                  apiError && apiStatus === 'error'
-                    ? 'bg-[#FCE8E6] border-[#C9382B] text-[#C9382B]'
-                    : 'bg-[#E6F4EA] border-[#2A4D3E] text-[#2A4D3E]'
-                }`}
-              >
-                {probeMessage || apiError}
+              <div className="space-y-2">
+                {probeMessage && (
+                  <div className="bg-[#E6F4EA] border border-[#2A4D3E] px-3 py-2 font-mono text-xs text-[#2A4D3E]">
+                    {probeMessage}
+                  </div>
+                )}
+                {apiError && (
+                  <div
+                    role="alert"
+                    className="bg-[#FCE8E6] border border-[#C9382B] px-3 py-2 font-mono text-xs text-[#C9382B]"
+                  >
+                    {apiError}
+                  </div>
+                )}
               </div>
             )}
 

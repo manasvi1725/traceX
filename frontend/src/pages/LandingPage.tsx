@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Navbar } from '@/components/landing/Navbar';
 import { CrimeBoard } from '@/components/landing/CrimeBoard';
 import { LandingSections } from '@/components/landing/LandingSections';
@@ -10,14 +10,20 @@ export const LandingPage: React.FC = () => {
   const [authMode, setAuthMode] = useState<'login' | 'signup' | null>(null);
   const { user } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+
+  useEffect(() => {
+    const requestedMode = new URLSearchParams(location.search).get('auth');
+    if (requestedMode === 'login' || requestedMode === 'signup') {
+      setAuthMode(requestedMode);
+    }
+  }, [location.search]);
 
   // Returning authenticated users can jump directly or stay if exploring;
   // per spec: "Returning authenticated users can be redirected to their respective dashboard."
   useEffect(() => {
     if (user) {
-      navigate(user.role === 'investigator' ? '/investigator/dashboard' : '/user/dashboard', {
-        replace: true,
-      });
+      navigate('/investigator/dashboard', { replace: true });
     }
   }, [user, navigate]);
 

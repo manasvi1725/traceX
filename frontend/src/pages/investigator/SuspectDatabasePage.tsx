@@ -44,6 +44,7 @@ export const SuspectDatabasePage: React.FC = () => {
   const [identType, setIdentType] = useState<IdentifierType>('email');
   const [identValue, setIdentValue] = useState('');
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [feedbackIsError, setFeedbackIsError] = useState(false);
 
   const filteredPersons = useMemo(() => {
     return col.persons.filter((p) => roleFilter === 'all' || p.role === roleFilter);
@@ -70,8 +71,9 @@ export const SuspectDatabasePage: React.FC = () => {
     ? col.accounts.filter((a) => a.person_id === selected._id)
     : [];
 
-  const notify = (msg: string) => {
+  const notify = (msg: string, isError = false) => {
     setFeedback(msg);
+    setFeedbackIsError(isError);
     setTimeout(() => setFeedback(null), 3500);
   };
 
@@ -80,46 +82,62 @@ export const SuspectDatabasePage: React.FC = () => {
     mode: 'assign_existing' | 'new_person' | 'unknown_confirmed'
   ) => {
     if (mode === 'new_person' && !labelInput.trim()) {
-      notify('Enter a name before creating a verified person.');
+      notify('Enter a name before creating a verified person.', true);
       return;
     }
-    await assignFaceToPerson(activeCase.id, faceId, {
-      personId: mode === 'assign_existing' && selected ? selected._id : null,
-      newName: mode === 'new_person' ? labelInput.trim() : undefined,
-      status: mode === 'unknown_confirmed' ? 'unknown_confirmed' : 'identified',
-    });
-    setLabelInput('');
-    notify(
-      mode === 'unknown_confirmed'
-        ? `Face ${faceId} marked unknown_confirmed.`
-        : `Face ${faceId} manually verified and linked.`
-    );
+    try {
+      await assignFaceToPerson(activeCase.id, faceId, {
+        personId: mode === 'assign_existing' && selected ? selected._id : null,
+        newName: mode === 'new_person' ? labelInput.trim() : undefined,
+        status: mode === 'unknown_confirmed' ? 'unknown_confirmed' : 'identified',
+      });
+      setLabelInput('');
+      notify(
+        mode === 'unknown_confirmed'
+          ? `Face ${faceId} marked unknown_confirmed.`
+          : `Face ${faceId} manually verified and linked.`
+      );
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Face assignment failed.', true);
+    }
   };
 
   const handleVoiceResolve = async (
     voiceId: string,
     mode: 'assign_existing' | 'unknown_confirmed'
   ) => {
-    await assignVoiceToPerson(activeCase.id, voiceId, {
-      personId: mode === 'assign_existing' && selected ? selected._id : null,
-      status: mode === 'unknown_confirmed' ? 'unknown_confirmed' : 'identified',
-    });
-    notify(`Voice cluster ${voiceId} updated.`);
+    try {
+      await assignVoiceToPerson(activeCase.id, voiceId, {
+        personId: mode === 'assign_existing' && selected ? selected._id : null,
+        status: mode === 'unknown_confirmed' ? 'unknown_confirmed' : 'identified',
+      });
+      notify(`Voice cluster ${voiceId} updated.`);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Voice assignment failed.', true);
+    }
   };
 
   const handleUpdateRoleOrStatus = async (role: PersonRole, status: PersonStatus) => {
     if (!selected) return;
-    await upsertPerson(activeCase.id, { ...selected, role, status });
-    notify(`Updated ${selected._id} (${role} / ${status}).`);
+    try {
+      await upsertPerson(activeCase.id, { ...selected, role, status });
+      notify(`Updated ${selected._id} (${role} / ${status}).`);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Person could not be updated.', true);
+    }
   };
 
   const handleAddAlias = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selected || !aliasInput.trim()) return;
     const aliases = Array.from(new Set([...(selected.aliases || []), aliasInput.trim()]));
-    await upsertPerson(activeCase.id, { ...selected, aliases });
-    setAliasInput('');
-    notify(`Alias added and normalized for ${selected._id}.`);
+    try {
+      await upsertPerson(activeCase.id, { ...selected, aliases });
+      setAliasInput('');
+      notify(`Alias added and normalized for ${selected._id}.`);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Alias could not be added.', true);
+    }
   };
 
   const handleAddPhone = (e: React.FormEvent) => {
@@ -296,7 +314,14 @@ export const SuspectDatabasePage: React.FC = () => {
         )}
 
         {feedback && (
-          <div className="bg-[#E6F4EA] border border-[#2A4D3E] px-3 py-2 text-xs font-mono text-[#2A4D3E]">
+          <div
+            role={feedbackIsError ? 'alert' : 'status'}
+            className={`px-3 py-2 border text-xs font-mono ${
+              feedbackIsError
+                ? 'bg-[#FCE8E6] border-[#C9382B] text-[#C9382B]'
+                : 'bg-[#E6F4EA] border-[#2A4D3E] text-[#2A4D3E]'
+            }`}
+          >
             {feedback}
           </div>
         )}

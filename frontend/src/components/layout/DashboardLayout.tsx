@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
-import { Landmark, LogOut, Menu, X } from 'lucide-react';
+import { CheckCircle2, Landmark, LogOut, Menu, X } from 'lucide-react';
 import {
   DetectiveMagnifier,
   PixelCassetteIcon,
@@ -10,7 +10,6 @@ import {
   PixelMonitorIcon,
   PixelNotepadIcon,
   PixelPhoneIcon,
-  PixelStartFlag,
   PixelWarningIcon,
 } from '@/components/retro/PixelIcons';
 import { useAuth } from '@/context/AuthContext';
@@ -64,8 +63,8 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
   const isInvestigator = user?.role === 'investigator';
   const navItems = isInvestigator ? INVESTIGATOR_NAV : USER_NAV;
 
-  const handleLogout = () => {
-    logout();
+  const handleLogout = async () => {
+    await logout();
     navigate('/', { replace: true });
   };
 
@@ -218,10 +217,14 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
             </div>
           </div>
 
-          <div className="hidden sm:flex items-center gap-2 win95-inset px-2.5 py-1 bg-[#FFFDF5] shrink-0">
-            <PixelStartFlag size={16} />
+          <div
+            className="flex items-center gap-2 win95-inset px-2.5 py-1 bg-[#E6F4EA] text-[#2A4D3E] shrink-0"
+            role="status"
+            aria-label="Signed in with Clerk"
+          >
+            <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
             <span className="font-mono text-[11px] font-semibold text-[#18254A]">
-              {isInvestigator ? 'INVESTIGATOR' : 'USER'} • ONLINE
+              CLERK SIGNED IN
             </span>
           </div>
         </header>

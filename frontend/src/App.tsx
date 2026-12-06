@@ -19,23 +19,18 @@ import { KnowledgeGraphPage } from '@/pages/investigator/KnowledgeGraphPage';
 import { CorrelationEnginePage } from '@/pages/investigator/CorrelationEnginePage';
 import { InsightsPage } from '@/pages/investigator/InsightsPage';
 import { InvestigatorSettingsPage } from '@/pages/investigator/InvestigatorSettingsPage';
-import { UserRole } from '@/types/tracex';
 
-const RoleGuard: React.FC<{ role: UserRole; children: React.ReactNode }> = ({
-  role,
-  children,
-}) => {
-  const { user } = useAuth();
+const RoleGuard: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { user, isLoaded } = useAuth();
+  if (!isLoaded) {
+    return (
+      <div className="min-h-screen flex items-center justify-center font-mono text-sm text-[#18254A]">
+        Verifying session…
+      </div>
+    );
+  }
   if (!user) {
     return <Navigate to="/" replace />;
-  }
-  if (user.role !== role) {
-    return (
-      <Navigate
-        to={user.role === 'investigator' ? '/investigator/dashboard' : '/user/dashboard'}
-        replace
-      />
-    );
   }
   return <>{children}</>;
 };
@@ -52,7 +47,7 @@ export const App: React.FC = () => {
             <Route
               path="/user/dashboard"
               element={
-                <RoleGuard role="user">
+                <RoleGuard>
                   <UserDashboard />
                 </RoleGuard>
               }
@@ -60,7 +55,7 @@ export const App: React.FC = () => {
             <Route
               path="/user/upload"
               element={
-                <RoleGuard role="user">
+                <RoleGuard>
                   <UserUploadPage />
                 </RoleGuard>
               }
@@ -68,7 +63,7 @@ export const App: React.FC = () => {
             <Route
               path="/user/evidence"
               element={
-                <RoleGuard role="user">
+                <RoleGuard>
                   <UserMyEvidencePage />
                 </RoleGuard>
               }
@@ -76,7 +71,7 @@ export const App: React.FC = () => {
             <Route
               path="/user/history"
               element={
-                <RoleGuard role="user">
+                <RoleGuard>
                   <UserHistoryPage />
                 </RoleGuard>
               }
@@ -84,7 +79,7 @@ export const App: React.FC = () => {
             <Route
               path="/user/profile"
               element={
-                <RoleGuard role="user">
+                <RoleGuard>
                   <UserProfileSettingsPage section="profile" />
                 </RoleGuard>
               }
@@ -92,7 +87,7 @@ export const App: React.FC = () => {
             <Route
               path="/user/settings"
               element={
-                <RoleGuard role="user">
+                <RoleGuard>
                   <UserProfileSettingsPage section="settings" />
                 </RoleGuard>
               }
@@ -102,7 +97,7 @@ export const App: React.FC = () => {
             <Route
               path="/investigator/dashboard"
               element={
-                <RoleGuard role="investigator">
+                <RoleGuard>
                   <InvestigatorOverview />
                 </RoleGuard>
               }
@@ -110,7 +105,7 @@ export const App: React.FC = () => {
             <Route
               path="/investigator/investigations"
               element={
-                <RoleGuard role="investigator">
+                <RoleGuard>
                   <InvestigationsPage />
                 </RoleGuard>
               }
@@ -118,7 +113,7 @@ export const App: React.FC = () => {
             <Route
               path="/investigator/cases/:caseId"
               element={
-                <RoleGuard role="investigator">
+                <RoleGuard>
                   <InvestigationWorkspace />
                 </RoleGuard>
               }
@@ -126,7 +121,7 @@ export const App: React.FC = () => {
             <Route
               path="/investigator/repository"
               element={
-                <RoleGuard role="investigator">
+                <RoleGuard>
                   <EvidenceRepositoryPage />
                 </RoleGuard>
               }
@@ -134,7 +129,7 @@ export const App: React.FC = () => {
             <Route
               path="/investigator/upload"
               element={
-                <RoleGuard role="investigator">
+                <RoleGuard>
                   <InvestigatorUploadPage />
                 </RoleGuard>
               }
@@ -142,7 +137,7 @@ export const App: React.FC = () => {
             <Route
               path="/investigator/suspects"
               element={
-                <RoleGuard role="investigator">
+                <RoleGuard>
                   <SuspectDatabasePage />
                 </RoleGuard>
               }
@@ -150,7 +145,7 @@ export const App: React.FC = () => {
             <Route
               path="/investigator/ledger"
               element={
-                <RoleGuard role="investigator">
+                <RoleGuard>
                   <FinancialLedgerPage />
                 </RoleGuard>
               }
@@ -158,7 +153,7 @@ export const App: React.FC = () => {
             <Route
               path="/investigator/knowledge-graph"
               element={
-                <RoleGuard role="investigator">
+                <RoleGuard>
                   <KnowledgeGraphPage />
                 </RoleGuard>
               }
@@ -166,7 +161,7 @@ export const App: React.FC = () => {
             <Route
               path="/investigator/correlation"
               element={
-                <RoleGuard role="investigator">
+                <RoleGuard>
                   <CorrelationEnginePage />
                 </RoleGuard>
               }
@@ -174,7 +169,7 @@ export const App: React.FC = () => {
             <Route
               path="/investigator/insights"
               element={
-                <RoleGuard role="investigator">
+                <RoleGuard>
                   <InsightsPage />
                 </RoleGuard>
               }
@@ -182,7 +177,7 @@ export const App: React.FC = () => {
             <Route
               path="/investigator/settings"
               element={
-                <RoleGuard role="investigator">
+                <RoleGuard>
                   <InvestigatorSettingsPage />
                 </RoleGuard>
               }

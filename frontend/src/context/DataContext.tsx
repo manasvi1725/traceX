@@ -16,6 +16,7 @@ import {
   recomputeNodeDegrees,
 } from '@/lib/forensics';
 import { formatBytes } from '@/lib/utils';
+import { useAuth } from '@/context/AuthContext';
 import {
   AccountDoc,
   ActivityEvent,
@@ -64,7 +65,10 @@ interface DataContextValue {
   apiEnabled: boolean;
   apiStatus: 'offline_local' | 'syncing' | 'connected' | 'error';
   apiError: string | null;
-  configureBackendApi: (baseUrl: string, enabled: boolean) => Promise<void>;
+  configureBackendApi: (
+    baseUrl: string,
+    enabled: boolean
+  ) => Promise<{ ok: boolean; latencyMs: number; message: string } | null>;
   refreshCaseFromBackend: (caseId?: string) => Promise<void>;
 
   // Case Context CRUD
@@ -157,6 +161,7 @@ function artworkForKind(kind: EvidenceKind): EvidenceUiMeta['artworkKey'] {
 }
 
 export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { getToken, isLoaded: authLoaded, user } = useAuth();
   const [caseRecords, setCaseRecords] = useState<CaseRecord[]>(INITIAL_CASE_DATABASES);
   const [activeCaseId, setActiveCaseId] = useState<string>(INITIAL_CASE_DATABASES[0].id);
   const [activities, setActivities] = useState<ActivityEvent[]>(INITIAL_ACTIVITY);
@@ -170,6 +175,10 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const [correlations, setCorrelations] = useState<CorrelationItem[]>(INITIAL_CORRELATIONS);
   const [insights, setInsights] = useState<InsightItem[]>(INITIAL_INSIGHTS);
+
+  useEffect(() => {
+    apiClient.setAccessTokenProvider(authLoaded && user ? getToken : null);
+  }, [authLoaded, getToken, user]);
 
   const activeCase = useMemo(
     () => caseRecords.find((c) => c.id === activeCaseId) || caseRecords[0],
@@ -207,15 +216,14 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setApiError(err instanceof Error ? err.message : 'Backend sync failed');
       }
     },
-    [apiEnabled, activeCaseId, activeCase, caseRecords]
+    [apiEnabled, activeCaseId, activeCase, caseRecords, authLoaded, user]
   );
 
   useEffect(() => {
-    if (apiEnabled) {
+    if (apiEnabled && authLoaded && user) {
       void refreshCaseFromBackend(activeCaseId);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [apiEnabled]);
+  }, [activeCaseId, apiEnabled, authLoaded, refreshCaseFromBackend, user]);
 
   const configureBackendApi: DataContextValue['configureBackendApi'] = async (baseUrl, enabled) => {
     saveApiConfig(baseUrl, enabled);
@@ -224,7 +232,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!enabled) {
       setApiStatus('offline_local');
       setApiError(null);
-      return;
+      return null;
     }
     setApiStatus('syncing');
     setApiError(null);
@@ -232,10 +240,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!check.ok) {
       setApiStatus('error');
       setApiError(check.message);
-      return;
+      return check;
     }
     setApiStatus('connected');
     await refreshCaseFromBackend(activeCaseId);
+    return check;
   };
 
   const createCase: DataContextValue['createCase'] = async ({
@@ -313,6 +322,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } catch (err) {
         setApiStatus('error');
         setApiError(err instanceof Error ? err.message : 'Failed to create case on backend');
+        throw err;
       }
     }
 
@@ -345,6 +355,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } catch (err) {
         setApiStatus('error');
         setApiError(err instanceof Error ? err.message : 'Failed to update case context');
+        throw err;
       }
     }
 
@@ -403,7 +414,8 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setApiError(null);
         } catch (err) {
           setApiStatus('error');
-          setApiError(err instanceof Error ? err.message : 'Backend upload failed; staged locally');
+          setApiError(err instanceof Error ? err.message : 'Backend upload failed');
+          throw err;
         }
       }
 
@@ -552,6 +564,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } catch (err) {
         setApiStatus('error');
         setApiError(err instanceof Error ? err.message : 'Failed to update face attribution');
+        throw err;
       }
     }
 
@@ -647,6 +660,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } catch (err) {
         setApiStatus('error');
         setApiError(err instanceof Error ? err.message : 'Failed to update voice attribution');
+        throw err;
       }
     }
 
@@ -711,6 +725,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } catch (err) {
         setApiStatus('error');
         setApiError(err instanceof Error ? err.message : 'Failed to save person record');
+        throw err;
       }
     }
 
@@ -818,6 +833,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } catch (err) {
         setApiStatus('error');
         setApiError(err instanceof Error ? err.message : 'Failed to update edge verdict');
+        throw err;
       }
     }
 
@@ -849,6 +865,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } catch (err) {
         setApiStatus('error');
         setApiError(err instanceof Error ? err.message : 'Failed to save node note');
+        throw err;
       }
     }
 

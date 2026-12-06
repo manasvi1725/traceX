@@ -21,26 +21,36 @@ export const InvestigationsPage: React.FC = () => {
   const [incidentEnd, setIncidentEnd] = useState('2026-12-01T23:59');
   const [amountThreshold, setAmountThreshold] = useState('50000');
   const [summary, setSummary] = useState('');
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
-    const created = await createCase({
-      name,
-      location,
-      case_type: caseType,
-      incident_start: new Date(incidentStart).toISOString(),
-      incident_end: new Date(incidentEnd).toISOString(),
-      amount_threshold: amountThreshold ? Number(amountThreshold) : undefined,
-      case_summary: summary,
-      leadInvestigator: user?.fullName || 'Det. Elena Vance',
-      investigatorId: user?.id || 'usr-inv-01',
-    });
-    setModalOpen(false);
-    setName('');
-    setLocation('');
-    setSummary('');
-    navigate(`/investigator/cases/${created.id}`);
+    setCreateError(null);
+    setCreating(true);
+    try {
+      const created = await createCase({
+        name,
+        location,
+        case_type: caseType,
+        incident_start: new Date(incidentStart).toISOString(),
+        incident_end: new Date(incidentEnd).toISOString(),
+        amount_threshold: amountThreshold ? Number(amountThreshold) : undefined,
+        case_summary: summary,
+        leadInvestigator: user?.fullName || 'Det. Elena Vance',
+        investigatorId: user?.id || 'usr-inv-01',
+      });
+      setModalOpen(false);
+      setName('');
+      setLocation('');
+      setSummary('');
+      navigate(`/investigator/cases/${created.id}`);
+    } catch (err) {
+      setCreateError(err instanceof Error ? err.message : 'Investigation could not be created.');
+    } finally {
+      setCreating(false);
+    }
   };
 
   return (
@@ -53,7 +63,14 @@ export const InvestigationsPage: React.FC = () => {
           <p className="font-mono text-xs text-[#555551]">
             Showing {caseRecords.length} investigation database(s)
           </p>
-          <RetroButton variant="danger" size="md" onClick={() => setModalOpen(true)}>
+          <RetroButton
+            variant="danger"
+            size="md"
+            onClick={() => {
+              setCreateError(null);
+              setModalOpen(true);
+            }}
+          >
             <Plus className="w-4 h-4" />
             Create New Investigation
           </RetroButton>
@@ -239,12 +256,21 @@ export const InvestigationsPage: React.FC = () => {
                   />
                 </div>
 
+                {createError && (
+                  <div
+                    role="alert"
+                    className="bg-[#FCE8E6] border border-[#C9382B] px-3 py-2 text-xs font-mono text-[#C9382B]"
+                  >
+                    {createError}
+                  </div>
+                )}
+
                 <div className="flex justify-end gap-2 pt-2">
                   <RetroButton type="button" variant="default" size="sm" onClick={() => setModalOpen(false)}>
                     Cancel
                   </RetroButton>
-                  <RetroButton type="submit" variant="danger" size="sm">
-                    Create DB &amp; Context
+                  <RetroButton type="submit" variant="danger" size="sm" disabled={creating}>
+                    {creating ? 'Creating…' : 'Create DB & Context'}
                   </RetroButton>
                 </div>
               </form>

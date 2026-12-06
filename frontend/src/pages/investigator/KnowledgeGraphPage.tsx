@@ -192,7 +192,29 @@ const KnowledgeGraphInner: React.FC = () => {
   const [selectedNode, setSelectedNode] = useState<GraphNodeDoc | null>(null);
   const [selectedEdge, setSelectedEdge] = useState<GraphEdgeDoc | null>(null);
   const [noteDraft, setNoteDraft] = useState('');
+  const [mutationError, setMutationError] = useState<string | null>(null);
   const [inspectedEvidence, setInspectedEvidence] = useState<EvidenceDoc | null>(null);
+
+  const handleSaveNodeNote = async () => {
+    if (!selectedNode) return;
+    setMutationError(null);
+    try {
+      await updateNodeNote(activeCase.id, selectedNode._id, noteDraft);
+    } catch (err) {
+      setMutationError(err instanceof Error ? err.message : 'Node note could not be saved.');
+    }
+  };
+
+  const handleUpdateEdgeVerdict = async (verdict: EdgeVerdict) => {
+    if (!selectedEdge) return;
+    setMutationError(null);
+    try {
+      await updateEdgeVerdict(activeCase.id, selectedEdge._id, verdict);
+      setSelectedEdge({ ...selectedEdge, verdict });
+    } catch (err) {
+      setMutationError(err instanceof Error ? err.message : 'Edge verdict could not be updated.');
+    }
+  };
 
   useEffect(() => {
     setEnabledTypes(new Set(allTypes));
@@ -538,6 +560,14 @@ const KnowledgeGraphInner: React.FC = () => {
             titleBarVariant="navy"
             bodyClassName="bg-[#FFFDF5] space-y-3"
           >
+            {mutationError && (
+              <div
+                role="alert"
+                className="bg-[#FCE8E6] border border-[#C9382B] px-3 py-2 text-xs font-mono text-[#C9382B]"
+              >
+                {mutationError}
+              </div>
+            )}
             {selectedNode ? (
               <div className="space-y-3 text-xs">
                 <div className="flex items-center justify-between">
@@ -570,7 +600,7 @@ const KnowledgeGraphInner: React.FC = () => {
                     <RetroButton
                       variant="paper"
                       size="sm"
-                      onClick={() => void updateNodeNote(activeCase.id, selectedNode._id, noteDraft)}
+                      onClick={() => void handleSaveNodeNote()}
                     >
                       Save Note
                     </RetroButton>
@@ -632,10 +662,7 @@ const KnowledgeGraphInner: React.FC = () => {
                         key={v}
                         variant={selectedEdge.verdict === v ? 'primary' : 'paper'}
                         size="sm"
-                        onClick={() => {
-                          void updateEdgeVerdict(activeCase.id, selectedEdge._id, v);
-                          setSelectedEdge({ ...selectedEdge, verdict: v });
-                        }}
+                        onClick={() => void handleUpdateEdgeVerdict(v)}
                       >
                         {v}
                       </RetroButton>
