@@ -1,0 +1,7 @@
+fastapi>=0.110,<0.116
+httpx>=0.27,<1
+python-dotenv>=1,<2
+python-multipart>=0.0.9,<1
+clerk-backend-api>=7,<8
+pymongo>=4.10,<5
+uvicorn[standard]>=0.30,<1
